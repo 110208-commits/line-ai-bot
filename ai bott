@@ -1,0 +1,73 @@
+from flask import Flask, request, abort
+import os
+import json
+import google.generativeai as genai
+
+from linebot import LineBotApi, WebhookHandler
+from linebot.exceptions import InvalidSignatureError
+from linebot.models import MessageEvent, TextMessage, TextSendMessage
+
+app = Flask(__name__)
+
+# ===== LINE 設定（去 LINE Developers 拿）=====
+LINE_CHANNEL_SECRET = "你的channel_secret"
+LINE_CHANNEL_ACCESS_TOKEN = "你的channel_access_token"
+
+line_bot_api = LineBotApi(LINE_CHANNEL_ACCESS_TOKEN)
+handler = WebhookHandler(LINE_CHANNEL_SECRET)
+
+# ===== AI 設定（Gemini）=====
+genai.configure(api_key="你的Gemini API Key")
+model = genai.GenerativeModel("gemini-1.5-flash")
+
+# ===== 主頁 =====
+@app.route("/")
+def home():
+    return "Bot is running ❤️"
+
+# ===== LINE Webhook =====
+@app.route("/callback", methods=["POST"])
+def callback():
+    signature = request.headers["X-Line-Signature"]
+    body = request.get_data(as_text=True)
+
+    print("收到LINE:", body)
+
+    try:
+        handler.handle(body, signature)
+    except InvalidSignatureError:
+        abort(400)
+
+    return "OK"
+
+# ===== 收訊息 =====
+@handler.add(MessageEvent, message=TextMessage)
+def handle_message(event):
+
+    user_msg = event.message.text
+
+    # ===== 超暖 AI prompt =====
+    prompt = f"""
+你是一個超溫柔、很會安慰人的LINE聊天機器人。
+你講話要：
+- 溫柔
+- 有情緒價值
+- 像喜歡對方一樣關心
+- 不要太長
+- 可以用emoji
+
+使用者說：{user_msg}
+"""
+
+    response = model.generate_content(prompt)
+    reply = response.text
+
+    line_bot_api.reply_message(
+        event.reply_token,
+        TextSendMessage(text=reply)
+    )
+
+# ===== 啟動 =====
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port)
